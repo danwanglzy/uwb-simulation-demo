@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 
-def load_fbx_edges(source: Path):
+def load_fbx_edges(source: Path, *, include_triangles=False):
     import assimp_py as assimp
 
     try:
@@ -16,12 +16,15 @@ def load_fbx_edges(source: Path):
 
     parts = []
     bounds = []
+    faces = []
     for mesh in scene.meshes:
         vertices = np.asarray(mesh.vertices, dtype=np.float64).reshape(-1, 3)
         bounds.append(np.stack((vertices.min(0), vertices.max(0))))
         if not mesh.num_faces or len(mesh.indices) != 3 * mesh.num_faces:
             continue
         triangle = np.asarray(mesh.indices).reshape(-1, 3)
+        if include_triangles:
+            faces.append(vertices[triangle])
         # Merge UV and normal seams before detecting silhouette and crease edges.
         welded, reverse = np.unique(np.round(vertices, 2), axis=0, return_inverse=True)
         triangle = reverse[triangle]
@@ -62,6 +65,12 @@ def load_fbx_edges(source: Path):
     limits = np.asarray(bounds)
     low, high = limits[:, 0].min(0), limits[:, 1].max(0)
     origin = np.array([(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2])
-    points = ((edges - origin) / 100)[:, :, [0, 2, 1]]
-    points[:, :, 1] *= -1
-    return points
+    def local_coordinates(points):
+        local = ((points - origin) / 100)[..., [0, 2, 1]]
+        local[..., 1] *= -1
+        return local
+
+    wireframe = local_coordinates(edges)
+    if include_triangles:
+        return wireframe, local_coordinates(np.concatenate(faces))
+    return wireframe

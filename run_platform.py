@@ -41,12 +41,12 @@ def load_obj_edges(path, scale, offset):
     return xyz[np.asarray(edges)]
 
 
-def calculate(args, cfg=None):
+def calculate(args, cfg=None, *, blocked=None, dropout=False):
     cfg = cfg or SimConfig()
     truth = load_trajectory(args.trajectory, cfg.dt) if args.trajectory else None
     if truth is not None:
         cfg = replace(cfg, n_steps=len(truth))
-    data = generate_trial(args.seed, cfg, truth=truth)
+    data = generate_trial(args.seed, cfg, truth=truth, blocked=blocked, dropout=dropout)
     methods = args.methods
     estimates = {}
     for method in methods:
