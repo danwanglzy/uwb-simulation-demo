@@ -66,9 +66,14 @@ def run_m0_uwb_nls(data, anchors, max_nfev=40):
 
     for k in range(n):
         ranges = data.uwb_ranges[k]
+        available = np.isfinite(ranges)
+        if available.sum() < 4:
+            continue
+        measured_anchors = anchors[available]
+        measured_ranges = ranges[available]
 
         def residual(p):
-            return np.linalg.norm(p[None, :] - anchors, axis=1) - ranges
+            return np.linalg.norm(p[None, :] - measured_anchors, axis=1) - measured_ranges
 
         try:
             result = least_squares(
@@ -102,7 +107,7 @@ def run_ekf(data, anchors, cfg, method="M1"):
 
     # First GNSS position initializes M1-M3; initial velocity is zero.
     x = np.zeros(STATE_DIM, dtype=float)
-    x[:3] = data.gnss_positions[0]
+    x[:3] = data.gnss_positions[0] if data.gnss_valid[0] else np.mean(anchors, axis=0)
     P = np.diag([
         0.04**2, 0.04**2, 0.08**2,
         1.0, 1.0, 1.0,
@@ -141,6 +146,8 @@ def run_ekf(data, anchors, cfg, method="M1"):
                 accepted_gnss[k] = True
 
         for j, anchor in enumerate(anchors):
+            if not np.isfinite(data.uwb_ranges[k, j]):
+                continue
             # M2/M3 first apply the simulated auxiliary quality flag.
             if method in {"M2", "M3"} and data.uwb_quality_flag[k, j]:
                 continue

@@ -31,7 +31,8 @@ def analytic_trajectory(t: np.ndarray):
     return p, v
 
 
-def generate_trial(seed: int, cfg: SimConfig = SimConfig(), *, truth=None) -> TrialData:
+def generate_trial(seed: int, cfg: SimConfig = SimConfig(), *, truth=None,
+                   blocked=None, dropout=False) -> TrialData:
     """
     Generate one common observation set for M0-M3.
     Random draw order follows Appendix C of the project report.
@@ -56,6 +57,11 @@ def generate_trial(seed: int, cfg: SimConfig = SimConfig(), *, truth=None) -> Tr
     nlos_active = (t >= cfg.nlos_start) & (t < cfg.nlos_end)
     nlos_bias[nlos_active, 0] = nlos_draw[nlos_active, 0]
     nlos_bias[nlos_active, 1] = nlos_draw[nlos_active, 1]
+    if blocked is not None:
+        if blocked.shape != (n, m):
+            raise ValueError("遮挡矩阵与观测维度不一致。")
+        draws = np.random.default_rng([seed, 301]).uniform(cfg.nlos_min, cfg.nlos_max, (n, m))
+        nlos_bias = np.where(blocked, draws, 0.)
 
     # 3) Independent gross-error occurrence and amplitudes.
     gross_occurrence = rng.random((n, m)) < cfg.gross_probability
@@ -68,6 +74,8 @@ def generate_trial(seed: int, cfg: SimConfig = SimConfig(), *, truth=None) -> Tr
     )
     uwb_ranges = true_ranges + los_noise + nlos_bias + gross_error
     abnormal_truth = (nlos_bias > 0.0) | gross_occurrence
+    if blocked is not None and dropout:
+        uwb_ranges[blocked] = np.nan
 
     # 4) Simulated auxiliary quality flags (not a learned CIR classifier).
     flag_probability = np.where(
