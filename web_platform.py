@@ -18,7 +18,7 @@ METHODS = ("M0", "M1", "M2", "M3")
 COLORS = dict(zip(METHODS, ("#c94c45", "#8250aa", "#2663ba", "#0d8467")))
 
 
-def experiment(cfg, seed, methods, trajectory, tower, scale, offset):
+def experiment(cfg, seed, methods, trajectory, tower, scale, offset, *, model_suffix=".obj"):
     with TemporaryDirectory() as directory:
         work = Path(directory)
         reference = work / "reference.csv" if trajectory is not None else None
@@ -27,9 +27,15 @@ def experiment(cfg, seed, methods, trajectory, tower, scale, offset):
         result = calculate(Namespace(seed=seed, methods=methods, trajectory=reference), cfg)
         edges = None
         if tower is not None:
-            model = work / "tower.obj"
+            if model_suffix not in {".obj", ".fbx"}:
+                raise ValueError("模型文件必须为 OBJ 或 FBX。")
+            model = work / ("tower" + model_suffix)
             model.write_bytes(tower)
-            edges = load_obj_edges(model, scale, offset)
+            if model_suffix == ".fbx":
+                from fbx_model import load_fbx_edges
+                edges = load_fbx_edges(model) * scale + np.asarray(offset)
+            else:
+                edges = load_obj_edges(model, scale, offset)
         csv = work / "trial.csv"
         export_csv(csv, *result)
         return result, edges, csv.read_bytes()
@@ -120,7 +126,9 @@ def dashboard():
         st.subheader("场景与观测")
         with st.form("parameters"):
             track = st.file_uploader("参考轨迹 CSV", type="csv", help="四列 t,E,N,U。时间为秒，坐标为米。")
-            tower = st.file_uploader("铁塔模型 OBJ", type="obj")
+            tower = st.file_uploader(
+                "三维场景模型（OBJ / FBX）", type=["obj", "fbx"],
+                help="FBX 按厘米、Y 轴向上读取为轻量线框。可在下方调整缩放和偏移。")
             with st.expander("铁塔坐标对齐"):
                 scale = st.number_input("模型缩放", min_value=0.000001, value=1.0)
                 offset = [st.number_input(f"{axis} 偏移（米）", value=0.0) for axis in "ENU"]
@@ -140,7 +148,8 @@ def dashboard():
                               gnss_outage_start=start, gnss_outage_end=end)
                 with st.spinner("正在计算定位结果…"):
                     result = experiment(cfg, seed, methods, track.getvalue() if track else None,
-                                        tower.getvalue() if tower else None, scale, offset)
+                                        tower.getvalue() if tower else None, scale, offset,
+                                        model_suffix=Path(tower.name).suffix.lower() if tower else ".obj")
                 st.session_state.trial = result
                 cfg, data, estimates, _ = result[0]
                 st.session_state.metadata = json.dumps({
